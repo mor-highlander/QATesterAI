@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Qase CSV Generator – Prompt Runner</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+</style>
+</head>
+<body class="bg-gray-50 text-gray-900">
+<div class="max-w-5xl mx-auto p-6">
+<header class="mb-6">
+<h1 class="text-2xl font-bold">Qase CSV Generator – Prompt Runner</h1>
+<p class="text-sm text-gray-600">Paste the spec, project & suite names, then click <b>Generate</b>. The page will run your prompt with OpenAI and provide a downloadable Qase‑ready CSV.</p>
+</header>
+
+
+<!-- API Key + Model -->
+<section class="mb-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+<div class="md:col-span-2">
+<label class="block text-sm font-medium">OpenAI API Key <span class="text-gray-500 font-normal">(kept in your browser only)</span></label>
+<input id="apiKey" type="password" placeholder="sk-..." class="mt-1 w-full rounded-xl border p-3 shadow-sm focus:outline-none focus:ring" />
+</div>
+<div>
+<label class="block text-sm font-medium">Model</label>
+<input id="model" type="text" value="gpt-4o-mini" class="mt-1 w-full rounded-xl border p-3 shadow-sm focus:outline-none focus:ring" />
+<p class="text-xs text-gray-500 mt-1">You can try: gpt-4o, gpt-4.1, gpt-4o-mini, o4-mini, etc.</p>
+</div>
+</section>
+
+
+<!-- Inputs -->
+<section class="mb-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+<div>
+<label class="block text-sm font-medium">Project name</label>
+<input id="project" type="text" placeholder="Orion DFM" class="mt-1 w-full rounded-xl border p-3 shadow-sm focus:outline-none focus:ring" />
+</div>
+<div>
+<label class="block text-sm font-medium">Suite name</label>
+<input id="suite" type="text" placeholder="Missions" class="mt-1 w-full rounded-xl border p-3 shadow-sm focus:outline-none focus:ring" />
+</div>
+<div class="md:col-span-2">
+<label class="block text-sm font-medium">Spec (paste verbatim)</label>
+<textarea id="spec" rows="10" class="mono mt-1 w-full rounded-xl border p-3 shadow-sm focus:outline-none focus:ring" placeholder="Paste the spec here..."></textarea>
+</div>
+</section>
+
+
+<details class="mb-4">
+<summary class="cursor-pointer text-sm text-gray-700">Show/Hide reusable prompt template</summary>
+<textarea id="promptTemplate" rows="18" class="mono mt-2 w-full rounded-xl border p-3 shadow-sm focus:outline-none focus:ring"></textarea>
+<p class="text-xs text-gray-500 mt-2">This is the exact one‑shot prompt. The app will substitute {{PROJECT_NAME}}, {{SUITE_NAME}}, and paste your spec verbatim.</p>
+</details>
+
+
+<div class="flex items-center gap-3 mb-8">
+<button id="run" class="px-5 py-3 rounded-2xl bg-blue-600 text-white shadow hover:bg-blue-700">Generate</button>
+<button id="downloadMd" disabled class="px-5 py-3 rounded-2xl bg-gray-300 text-gray-700">Download Output (.md)</button>
+<button id="downloadCsv" disabled class="px-5 py-3 rounded-2xl bg-gray-300 text-gray-700">Download CSV</button>
+<span id="status" class="text-sm text-gray-600"></span>
+</div>
+
+
+<section class="grid grid-cols-1 md:grid-cols-2 gap-6">
+<div>
+<h2 class="font-semibold mb-2">Model Output</h2>
+<pre id="output" class="mono bg-white rounded-xl border p-3 overflow-auto h-96"></pre>
+</div>
+<div>
+<h2 class="font-semibold mb-2">Detected CSV (preview)</h2>
+<pre id="csvPreview" class="mono bg-white rounded-xl border p-3 overflow-auto h-96"></pre>
+</div>
+</section>
+
+
+<footer class="mt-10 text-xs text-gray-500">
+<p>Privacy: Everything runs in your browser. Your API key is never sent anywhere except directly to OpenAI.</p>
+</footer>
+</div>
+
+
+<script>
+// --- Default reusable prompt (from your message) ---
+const defaultPrompt = `**Task:**\nYou are a QA assistant. Read the specification below and produce:\n\n1. A complete, classic test-case suite in English based **only** on the spec (no external assumptions).\n2. A **Qase-compatible CSV file** that imports successfully **without any manual edits**.\n\n**Non-negotiable rules:**\n\n* Do **not** invent requirements. Use the spec verbatim.\n* Keep wording precise and testable.\n* Cover acceptance criteria, functional requirements, edge cases, state/threshold boundaries, UX messages, logging, and synchronization.\n* Include all relevant UI locations mentioned in the spec.\n* Where the spec contains tensions or contradictions, reflect them in separate test cases (clearly labeled) instead of resolving them yourself.\n* Language: **English**.\n* Output must include a downloadable CSV with the exact headers listed below.\n\n**Project / Suite:**\n\n* **Project:** \`\u007b\u007bPROJECT_NAME\u007d\u007d\` (e.g., “Orion DFM”)\n* **Suite:** \`\u007b\u007bSUITE_NAME\u007d\u007d\` (e.g., “Missions” or “right click- drone”)\n\n**CSV format (Qase import):**\nCreate a CSV using these **lowercase** headers exactly, in this order:\n\`id,title,description,preconditions,postconditions,priority,severity,type,behavior,automation,status,is_flaky,layer,steps_actions,steps_result,steps_data,milestone_id,milestone,suite_id,suite_parent_id,suite,suite_without_cases\`\n\n* Leave unknown meta fields blank (e.g., \`priority\`, \`status\`, etc.) unless explicitly specified in the spec or I provide values.\n* Put the **suite name** in the \`suite\` column for every row.\n* Write **Steps** in \`steps_actions\` as a numbered list (\`1. ...\`, \`2. ...\`).\n* Write the **Expected Result(s)** in \`steps_result\` as a numbered list (usually a single numbered line aligned to the steps’ overall expected outcome).\n* If a test has multiple distinct expected outcomes per step, mirror numbering accordingly.\n* Do not include commas that break CSV fields; if needed, rely on standard CSV escaping.\n* The CSV must be ready for **direct import** into Qase (source type: Qase.io) with no manual changes.\n\n**Test design expectations:**\n\n* Include boundary tests for all thresholds mentioned (e.g., “exactly 8 m”, “> 15 m”, “≤ 8 m”, etc.).\n* Include separate cases per mission/state mapping or per role/permission where relevant.\n* Include logging/audit expectations when specified (with exact fields).\n* Include UX text exactly when specified (confirmation messages, tooltips).\n* Validate visibility in **all stated UI locations** and synchronization across views.\n* Include real-time/latency checks if the spec requires them.\n* Include state-transition sequences and skip-logic when conditions start mid-range.\n* Include duplicate/ignored action behaviors if specified.\n* Title each test clearly and concisely; add a short \`description\` with references like “Refs: AC#, FR#, Edge Cases”.\n\n**Deliverables:**\n\n* A short section listing how many tests were created and the coverage map (ACs/FRs/Edge cases → test IDs).\n* The **CSV file** named \`\u007b\u007bsafe_file_name\u007d\u007d.csv\` containing all tests with the headers above and \`suite=\u007b\u007bSUITE_NAME\u007d\u007d\` on every row. Provide a direct download link to the file.\n\n**Spec to implement (verbatim; do not add anything not written here):**\n\n\`\`\`\n\u007b\u007bPASTE_SPEC_HERE\u007d\u007d\n\`\`\`\n\n**End of prompt.**`;
+
+
+</html>
